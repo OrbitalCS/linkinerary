@@ -1,13 +1,12 @@
 import React from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import MainTabNavigator from "@/navigation/MainTabNavigator";
-import ModalScreen from "@/screens/ModalScreen";
-import { useScreenOptions } from "@/hooks/useScreenOptions";
 
-export type RootStackParamList = {
-  Main: undefined;
-  Modal: undefined;
-};
+import CreatePlanScreen from "@/screens/CreatePlanScreen";
+import TimelineScreen from "@/screens/TimelineScreen";
+import ActivityModal from "@/screens/ActivityModal";
+import ShareModal from "@/screens/ShareModal";
+import { useScreenOptions } from "@/hooks/useScreenOptions";
+import type { RootStackParamList } from "@/types/navigation";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -17,16 +16,29 @@ export default function RootStackNavigator() {
   return (
     <Stack.Navigator screenOptions={screenOptions}>
       <Stack.Screen
-        name="Main"
-        component={MainTabNavigator}
+        name="CreatePlan"
+        component={CreatePlanScreen}
         options={{ headerShown: false }}
       />
       <Stack.Screen
-        name="Modal"
-        component={ModalScreen}
+        name="Timeline"
+        component={TimelineScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="ActivityModal"
+        component={ActivityModal}
         options={{
           presentation: "modal",
-          headerTitle: "Modal",
+          headerTitle: "Activity",
+        }}
+      />
+      <Stack.Screen
+        name="ShareModal"
+        component={ShareModal}
+        options={{
+          presentation: "modal",
+          headerTitle: "Share Plan",
         }}
       />
     </Stack.Navigator>
