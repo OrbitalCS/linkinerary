@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from "react";
+
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   View,
   StyleSheet,
@@ -19,6 +20,7 @@ import * as Haptics from "expo-haptics";
 
 import { ThemedText } from "@/components/ThemedText";
 import { Button } from "@/components/Button";
+import { PlaceAutocomplete, PlaceResult } from "@/components/PlaceAutocomplete";
 import { useTheme } from "@/hooks/useTheme";
 import { Spacing, BorderRadius } from "@/constants/theme";
 import { apiRequest } from "@/lib/query-client";
@@ -75,15 +77,28 @@ export default function ActivityModal() {
   });
 
   const [place, setPlace] = useState(activity?.place || "");
+  const [placeId, setPlaceId] = useState<string | null>(activity?.placeId || null);
+  const [latitude, setLatitude] = useState<number | null>(activity?.latitude || null);
+  const [longitude, setLongitude] = useState<number | null>(activity?.longitude || null);
   const [notes, setNotes] = useState(activity?.notes || "");
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
+
+  // Pending values for iOS date picker
+  const [pendingDate, setPendingDate] = useState<Date>(selectedDate);
 
   useEffect(() => {
     navigation.setOptions({
       headerTitle: isEditing ? "Edit Activity" : "Add Activity",
     });
   }, [navigation, isEditing]);
+
+  const handlePlaceSelected = useCallback((result: PlaceResult) => {
+    setPlace(result.name);
+    setPlaceId(result.placeId);
+    setLatitude(result.latitude);
+    setLongitude(result.longitude);
+  }, []);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -93,6 +108,9 @@ export default function ActivityModal() {
         date: dateStr,
         time: timeStr,
         place: place.trim(),
+        placeId: placeId || null,
+        latitude: latitude || null,
+        longitude: longitude || null,
         notes: notes.trim() || null,
       };
 
@@ -149,19 +167,41 @@ export default function ActivityModal() {
   const handleDateChange = (event: DateTimePickerEvent, date?: Date) => {
     if (Platform.OS === "android") {
       setShowDatePicker(false);
-    }
-    if (date) {
-      setSelectedDate(date);
+      if (date) {
+        setSelectedDate(date);
+      }
+    } else if (date) {
+      // On iOS, update pending value (committed when Done is pressed)
+      setPendingDate(date);
     }
   };
 
+  // Android time picker handler
   const handleTimeChange = (event: DateTimePickerEvent, date?: Date) => {
     if (Platform.OS === "android") {
       setShowTimePicker(false);
+      if (date) {
+        setTime(date);
+      }
     }
-    if (date) {
-      setTime(date);
-    }
+  };
+
+  // Track picker open count to force remount
+  const [datePickerKey, setDatePickerKey] = useState(0);
+
+  const handleDatePickerOpen = () => {
+    setPendingDate(new Date(selectedDate.getTime()));
+    setDatePickerKey(k => k + 1);
+    setShowDatePicker(true);
+  };
+
+  const handleDatePickerDone = () => {
+    setSelectedDate(pendingDate);
+    setShowDatePicker(false);
+  };
+
+  const handleTimePickerOpen = () => {
+    setShowTimePicker(true);
   };
 
   const handleSave = () => {
@@ -191,7 +231,7 @@ export default function ActivityModal() {
         <View style={styles.formGroup}>
           <ThemedText style={styles.label}>Date</ThemedText>
           <Pressable
-            onPress={() => setShowDatePicker(true)}
+            onPress={handleDatePickerOpen}
             style={({ pressed }) => [
               styles.pickerButton,
               {
@@ -211,7 +251,7 @@ export default function ActivityModal() {
         <View style={styles.formGroup}>
           <ThemedText style={styles.label}>Time</ThemedText>
           <Pressable
-            onPress={() => setShowTimePicker(true)}
+            onPress={handleTimePickerOpen}
             style={({ pressed }) => [
               styles.pickerButton,
               {
@@ -228,24 +268,21 @@ export default function ActivityModal() {
           </Pressable>
         </View>
 
-        <View style={styles.formGroup}>
+        <View style={[styles.formGroup, { zIndex: 1000 }]}>
           <ThemedText style={styles.label}>Place</ThemedText>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: isDark
-                  ? theme.backgroundSecondary
-                  : theme.backgroundDefault,
-                color: theme.text,
-                borderColor: theme.border,
-              },
-            ]}
-            placeholder="e.g., Tokyo Tower"
-            placeholderTextColor={theme.textTertiary}
+          <PlaceAutocomplete
             value={place}
-            onChangeText={setPlace}
-            returnKeyType="next"
+            onChangeText={(text) => {
+              setPlace(text);
+              // Clear coordinates when manually typing (not selecting from dropdown)
+              if (placeId) {
+                setPlaceId(null);
+                setLatitude(null);
+                setLongitude(null);
+              }
+            }}
+            onPlaceSelected={handlePlaceSelected}
+            placeholder="Search for a place..."
             testID="input-place"
           />
         </View>
@@ -306,55 +343,168 @@ export default function ActivityModal() {
           <View
             style={[
               styles.pickerContainer,
-              { backgroundColor: theme.backgroundDefault },
+              { backgroundColor: theme.backgroundDefault, alignItems: 'center', paddingVertical: Spacing["3xl"] },
             ]}
           >
-            <View style={styles.pickerHeader}>
-              <Pressable onPress={() => setShowDatePicker(false)}>
-                <ThemedText type="link">Done</ThemedText>
-              </Pressable>
-            </View>
+            <ThemedText style={{ marginBottom: Spacing.lg, fontSize: 16 }}>Select Date</ThemedText>
             <DateTimePicker
-              value={selectedDate}
+              key={`date-picker-${datePickerKey}`}
+              value={pendingDate}
               mode="date"
-              display="spinner"
-              onChange={handleDateChange}
+              display="compact"
+              onChange={(event, date) => {
+                if (date && date.getFullYear() >= 2000) {
+                  setPendingDate(date);
+                }
+              }}
               minimumDate={new Date(startDate + "T00:00:00")}
               maximumDate={new Date(endDate + "T23:59:59")}
               themeVariant={isDark ? "dark" : "light"}
             />
+            <Pressable 
+              onPress={handleDatePickerDone} 
+              style={{ marginTop: Spacing.xl, paddingVertical: Spacing.md, paddingHorizontal: Spacing["2xl"] }}
+            >
+              <ThemedText type="link" style={{ fontSize: 18 }}>Done</ThemedText>
+            </Pressable>
           </View>
         </View>
       )}
 
-      {showTimePicker && Platform.OS === "ios" && (
-        <View
-          style={[
-            styles.pickerOverlay,
-            { backgroundColor: isDark ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.4)" },
-          ]}
-        >
+      {showTimePicker && Platform.OS === "ios" && (() => {
+        const currentHour = time.getHours();
+        const currentMinute = time.getMinutes();
+        const isPM = currentHour >= 12;
+        const displayHour = currentHour % 12 || 12;
+        
+        const hours = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+        const minutes = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+        
+        const setHour = (h: number, pm: boolean) => {
+          const newTime = new Date(time);
+          let hour24 = h;
+          if (h === 12) hour24 = pm ? 12 : 0;
+          else hour24 = pm ? h + 12 : h;
+          newTime.setHours(hour24, currentMinute, 0, 0);
+          setTime(newTime);
+        };
+        
+        const setMinute = (m: number) => {
+          const newTime = new Date(time);
+          newTime.setMinutes(m, 0, 0);
+          setTime(newTime);
+        };
+        
+        const toggleAMPM = () => {
+          const newTime = new Date(time);
+          const newHour = isPM ? currentHour - 12 : currentHour + 12;
+          newTime.setHours(newHour, currentMinute, 0, 0);
+          setTime(newTime);
+        };
+        
+        return (
           <View
             style={[
-              styles.pickerContainer,
-              { backgroundColor: theme.backgroundDefault },
+              styles.pickerOverlay,
+              { backgroundColor: isDark ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.4)" },
             ]}
           >
-            <View style={styles.pickerHeader}>
-              <Pressable onPress={() => setShowTimePicker(false)}>
-                <ThemedText type="link">Done</ThemedText>
+            <View
+              style={[
+                styles.pickerContainer,
+                { backgroundColor: theme.backgroundDefault, paddingVertical: Spacing["2xl"], paddingHorizontal: Spacing.lg },
+              ]}
+            >
+              <ThemedText style={{ textAlign: 'center', marginBottom: Spacing.lg, fontSize: 16, fontWeight: '600' }}>Select Time</ThemedText>
+              
+              {/* Current time display */}
+              <ThemedText style={{ textAlign: 'center', marginBottom: Spacing.xl, fontSize: 32, fontWeight: '700' }}>
+                {displayHour}:{String(currentMinute).padStart(2, '0')} {isPM ? 'PM' : 'AM'}
+              </ThemedText>
+              
+              {/* Hour selector */}
+              <ThemedText style={{ marginBottom: Spacing.sm, fontSize: 14, color: theme.textSecondary }}>Hour</ThemedText>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: Spacing.lg }}>
+                <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                  {hours.map((h) => (
+                    <Pressable
+                      key={h}
+                      onPress={() => setHour(h, isPM)}
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: displayHour === h ? theme.link : theme.backgroundSecondary,
+                      }}
+                    >
+                      <ThemedText style={{ color: displayHour === h ? '#fff' : theme.text, fontWeight: '600' }}>{h}</ThemedText>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+              
+              {/* Minute selector */}
+              <ThemedText style={{ marginBottom: Spacing.sm, fontSize: 14, color: theme.textSecondary }}>Minute</ThemedText>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: Spacing.lg }}>
+                <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+                  {minutes.map((m) => (
+                    <Pressable
+                      key={m}
+                      onPress={() => setMinute(m)}
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: currentMinute === m ? theme.link : theme.backgroundSecondary,
+                      }}
+                    >
+                      <ThemedText style={{ color: currentMinute === m ? '#fff' : theme.text, fontWeight: '600' }}>{String(m).padStart(2, '0')}</ThemedText>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
+              
+              {/* AM/PM toggle */}
+              <View style={{ flexDirection: 'row', justifyContent: 'center', gap: Spacing.md, marginBottom: Spacing.xl }}>
+                <Pressable
+                  onPress={() => !isPM || toggleAMPM()}
+                  style={{
+                    paddingVertical: Spacing.md,
+                    paddingHorizontal: Spacing.xl,
+                    borderRadius: BorderRadius.sm,
+                    backgroundColor: !isPM ? theme.link : theme.backgroundSecondary,
+                  }}
+                >
+                  <ThemedText style={{ color: !isPM ? '#fff' : theme.text, fontWeight: '600' }}>AM</ThemedText>
+                </Pressable>
+                <Pressable
+                  onPress={() => isPM || toggleAMPM()}
+                  style={{
+                    paddingVertical: Spacing.md,
+                    paddingHorizontal: Spacing.xl,
+                    borderRadius: BorderRadius.sm,
+                    backgroundColor: isPM ? theme.link : theme.backgroundSecondary,
+                  }}
+                >
+                  <ThemedText style={{ color: isPM ? '#fff' : theme.text, fontWeight: '600' }}>PM</ThemedText>
+                </Pressable>
+              </View>
+              
+              {/* Done button */}
+              <Pressable 
+                onPress={() => setShowTimePicker(false)} 
+                style={{ alignSelf: 'center', paddingVertical: Spacing.md, paddingHorizontal: Spacing["2xl"] }}
+              >
+                <ThemedText type="link" style={{ fontSize: 18 }}>Done</ThemedText>
               </Pressable>
             </View>
-            <DateTimePicker
-              value={time}
-              mode="time"
-              display="spinner"
-              onChange={handleTimeChange}
-              themeVariant={isDark ? "dark" : "light"}
-            />
           </View>
-        </View>
-      )}
+        );
+      })()}
 
       {showDatePicker && Platform.OS === "android" && (
         <DateTimePicker

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, date, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, date, timestamp, real } from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -20,6 +20,9 @@ export const activities = pgTable("activities", {
   date: date("date").notNull(),
   time: text("time").notNull(),
   place: text("place").notNull(),
+  placeId: text("place_id"),
+  latitude: real("latitude"),
+  longitude: real("longitude"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -35,6 +38,9 @@ export const insertActivitySchema = createInsertSchema(activities).pick({
   date: true,
   time: true,
   place: true,
+  placeId: true,
+  latitude: true,
+  longitude: true,
   notes: true,
 });
 

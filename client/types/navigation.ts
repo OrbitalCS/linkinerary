@@ -9,6 +9,9 @@ export type RootStackParamList = {
       date: string;
       time: string;
       place: string;
+      placeId?: string | null;
+      latitude?: number | null;
+      longitude?: number | null;
       notes?: string | null;
     };
     startDate: string;

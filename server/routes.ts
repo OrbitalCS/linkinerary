@@ -231,6 +231,94 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Google Places API Proxy - Autocomplete
+  app.get("/api/places/autocomplete", async (req: Request, res: Response) => {
+    try {
+      const input = req.query.input as string;
+      if (!input || input.length < 2) {
+        return res.json({ predictions: [] });
+      }
+
+      const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+      if (!apiKey) {
+        console.error("GOOGLE_PLACES_API_KEY not configured");
+        return res.status(500).json({ error: "Places API not configured" });
+      }
+
+      const url = new URL("https://maps.googleapis.com/maps/api/place/autocomplete/json");
+      url.searchParams.set("input", input);
+      url.searchParams.set("key", apiKey);
+      url.searchParams.set("types", "establishment|point_of_interest|tourist_attraction|restaurant|lodging");
+
+      const response = await fetch(url.toString());
+      const data = await response.json();
+
+      if (data.status !== "OK" && data.status !== "ZERO_RESULTS") {
+        console.error("Places Autocomplete error:", data.status, data.error_message);
+        return res.status(500).json({ error: "Places API error" });
+      }
+
+      return res.json({
+        predictions: (data.predictions || []).map((p: {
+          place_id: string;
+          description: string;
+          structured_formatting?: {
+            main_text?: string;
+            secondary_text?: string;
+          };
+        }) => ({
+          placeId: p.place_id,
+          description: p.description,
+          mainText: p.structured_formatting?.main_text || p.description,
+          secondaryText: p.structured_formatting?.secondary_text || "",
+        })),
+      });
+    } catch (error) {
+      console.error("Error in places autocomplete:", error);
+      return res.status(500).json({ error: "Failed to fetch places" });
+    }
+  });
+
+  // Google Places API Proxy - Place Details
+  app.get("/api/places/details", async (req: Request, res: Response) => {
+    try {
+      const placeId = req.query.place_id as string;
+      if (!placeId) {
+        return res.status(400).json({ error: "place_id is required" });
+      }
+
+      const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+      if (!apiKey) {
+        console.error("GOOGLE_PLACES_API_KEY not configured");
+        return res.status(500).json({ error: "Places API not configured" });
+      }
+
+      const url = new URL("https://maps.googleapis.com/maps/api/place/details/json");
+      url.searchParams.set("place_id", placeId);
+      url.searchParams.set("key", apiKey);
+      url.searchParams.set("fields", "name,formatted_address,geometry");
+
+      const response = await fetch(url.toString());
+      const data = await response.json();
+
+      if (data.status !== "OK") {
+        console.error("Places Details error:", data.status, data.error_message);
+        return res.status(500).json({ error: "Places API error" });
+      }
+
+      const result = data.result;
+      return res.json({
+        name: result.name,
+        address: result.formatted_address,
+        latitude: result.geometry?.location?.lat,
+        longitude: result.geometry?.location?.lng,
+      });
+    } catch (error) {
+      console.error("Error in places details:", error);
+      return res.status(500).json({ error: "Failed to fetch place details" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

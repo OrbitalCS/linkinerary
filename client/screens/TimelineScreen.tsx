@@ -124,13 +124,29 @@ export default function TimelineScreen() {
   );
 
   const handleOpenMaps = useCallback(
-    (place: string, type: "apple" | "google") => {
+    (
+      place: string,
+      type: "apple" | "google",
+      latitude?: number | null,
+      longitude?: number | null
+    ) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       const encoded = encodeURIComponent(place);
-      const url =
-        type === "apple"
-          ? `http://maps.apple.com/?q=${encoded}`
-          : `https://www.google.com/maps/search/?api=1&query=${encoded}`;
+      
+      let url: string;
+      if (latitude && longitude) {
+        // Use coordinates for precise navigation
+        url =
+          type === "apple"
+            ? `http://maps.apple.com/?ll=${latitude},${longitude}&q=${encoded}`
+            : `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
+      } else {
+        // Fallback to text-based search for legacy data
+        url =
+          type === "apple"
+            ? `http://maps.apple.com/?q=${encoded}`
+            : `https://www.google.com/maps/search/?api=1&query=${encoded}`;
+      }
       Linking.openURL(url);
     },
     []
@@ -175,7 +191,7 @@ export default function TimelineScreen() {
 
           <View style={styles.mapsRow}>
             <Pressable
-              onPress={() => handleOpenMaps(item.place, "apple")}
+              onPress={() => handleOpenMaps(item.place, "apple", item.latitude, item.longitude)}
               style={({ pressed }) => [
                 styles.mapButton,
                 {
@@ -196,7 +212,7 @@ export default function TimelineScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => handleOpenMaps(item.place, "google")}
+              onPress={() => handleOpenMaps(item.place, "google", item.latitude, item.longitude)}
               style={({ pressed }) => [
                 styles.mapButton,
                 {
