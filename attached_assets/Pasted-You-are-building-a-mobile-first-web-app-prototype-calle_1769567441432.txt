@@ -1,0 +1,143 @@
+You are building a mobile-first web app prototype called “Linkinerary” (working title). The goal is to prove the core loop:
+Create plan in <60 seconds -> share link -> everyone sees the same timeline -> one-tap navigation.
+NO accounts.
+
+TECH CONSTRAINTS
+- Single Replit project with a Node.js backend + React frontend.
+- Keep dependencies minimal. No over-engineering, no auth, no payments.
+- Use Replit Postgres (DATABASE_URL) for persistence. Do NOT rely on local filesystem for data.
+- Capability-based editing: plan has a public ID and a private editSecret token.
+
+MVP PHASE 0 FEATURES (ONLY THESE)
+1) Create a plan: title + start date + end date
+2) Add activities: date (within range), time (required), place (string), optional notes
+3) Timeline view grouped by day, sorted by time
+4) Shareable view link: /p/:planId
+5) Edit access via secret token: /p/:planId?edit=EDIT_SECRET
+   - If editSecret matches, allow add/edit/delete activities
+   - If no edit token, view-only
+6) One-tap navigation buttons per activity:
+   - Apple Maps: http://maps.apple.com/?q=<encoded place>
+   - Google Maps: https://www.google.com/maps/search/?api=1&query=<encoded place>
+
+SCREENS (KEEP IT TO THESE)
+- / (Create Plan)
+- /p/:planId (Timeline)
+- Add/Edit Activity modal or bottom sheet
+- Share “sheet” (simple UI showing link + copy button)
+
+DATA MODEL (Postgres)
+Table: plans
+- id TEXT PRIMARY KEY
+- title TEXT NOT NULL
+- start_date DATE NOT NULL
+- end_date DATE NOT NULL
+- edit_secret TEXT NOT NULL
+- created_at TIMESTAMP DEFAULT now()
+
+Table: activities
+- id TEXT PRIMARY KEY
+- plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE
+- date DATE NOT NULL
+- time TEXT NOT NULL  (store HH:MM as text for simplicity)
+- place TEXT NOT NULL
+- notes TEXT
+- created_at TIMESTAMP DEFAULT now()
+- updated_at TIMESTAMP DEFAULT now()
+
+SERVER IMPLEMENTATION
+- Node + Express API.
+- On startup, ensure tables exist (CREATE TABLE IF NOT EXISTS).
+- Use nanoid for ids + secrets.
+- Use pg library to query Postgres.
+
+API ENDPOINTS
+- POST /api/plans
+  Body: { title, startDate, endDate }
+  Returns: { planId, editSecret }
+
+- GET /api/plans/:planId
+  Returns: { plan, activities[] }
+
+- POST /api/plans/:planId/activities?edit=secret
+  Body: { date, time, place, notes }
+  Returns: created activity
+
+- PUT /api/activities/:activityId?edit=secret
+  Body: { date, time, place, notes }
+  Returns: updated activity
+
+- DELETE /api/activities/:activityId?edit=secret
+  Returns: { ok: true }
+
+SECURITY RULES
+- Editing endpoints must verify the edit secret matches the plan’s edit_secret.
+- Do NOT expose edit_secret in GET responses.
+- Rate limiting not required yet; just don’t do anything obviously unsafe.
+
+FRONTEND IMPLEMENTATION
+- React + TypeScript + Vite.
+- Mobile-first layout, big tap targets.
+- Create Plan screen:
+  - Inputs: title, startDate, endDate
+  - Button: “Create link”
+  - After create: store editSecret in localStorage keyed by planId, then navigate to /p/:planId?edit=editSecret
+- Timeline screen:
+  - Fetch plan+activities.
+  - Determine edit mode:
+    - If URL has ?edit=... use it
+    - Else if localStorage has editSecret, use it
+    - Else view-only
+  - Show activities grouped by date, sorted by time
+  - “+ Add activity” opens modal
+  - Each activity shows:
+    - time
+    - place
+    - notes (if any)
+    - Apple Maps + Google Maps buttons
+  - If in edit mode: show Edit/Delete controls for activities
+
+QUALITY BAR / ACCEPTANCE TEST
+- From a fresh browser:
+  1) Create plan -> land on timeline
+  2) Add 2 activities on different days -> see correct grouping/sorting
+  3) Copy the view link (without edit token) -> open in incognito -> view-only timeline works
+  4) Tap navigation links -> opens Maps correctly
+
+DELIVERABLES
+- Working app in Replit that runs with one command (npm run dev).
+- README with how to run + how DB is configured.
+- No extra features beyond Phase 0.
+Prompt B — Full MVP add-ons (QR + .ics + .txt exports)
+Only use this once Prompt A is solid.
+Take the existing Phase 0 “Linkinerary” app and add ONLY these features:
+
+1) Share via QR code
+- On the Timeline page, add a Share button that opens a share panel.
+- Show:
+  - View link (no edit token)
+  - Copy link button
+  - QR code for the view link
+- Use a simple QR library (qrcode) and generate QR client-side or server-side.
+
+2) Export .txt agenda
+- Add endpoint: GET /api/plans/:planId/export.txt
+- Return a plain text agenda:
+  - Title
+  - Date range
+  - Then day-by-day list:
+    - HH:MM - place (notes if present)
+- Frontend: Export panel with “Download .txt”
+
+3) Export .ics calendar
+- Add endpoint: GET /api/plans/:planId/export.ics
+- Generate a valid iCalendar file with one VEVENT per activity.
+- DTSTART based on activity date+time in local timezone.
+- Default duration: 60 minutes (DTEND = DTSTART + 60 min).
+- Use place as LOCATION, notes as DESCRIPTION.
+- Frontend: Export panel with “Download .ics”
+
+Constraints:
+- Do NOT add accounts, login, comments, voting, discovery, or anything else.
+- Keep implementation small and reliable.
+- Keep existing capability-based edit rules.
